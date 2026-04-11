@@ -1,0 +1,53 @@
+{
+  "name": "finance-basics",
+  "description": "200+ financial concept relationships for business agents",
+  "concepts": [
+    {"name": "invoice", "tags": ["document", "finance"]},
+    {"name": "payment", "tags": ["transaction", "finance"]},
+    {"name": "customer", "tags": ["entity", "crm"]},
+    {"name": "revenue", "tags": ["metric", "finance"]},
+    {"name": "expense", "tags": ["metric", "finance"]},
+    {"name": "tax", "tags": ["compliance", "finance"]},
+    {"name": "vat", "tags": ["tax", "compliance"]},
+    {"name": "profit", "tags": ["metric", "finance"]},
+    {"name": "loss", "tags": ["metric", "finance"]},
+    {"name": "balance_sheet", "tags": ["report", "finance"]},
+    {"name": "cash_flow", "tags": ["report", "finance"]},
+    {"name": "account", "tags": ["ledger", "finance"]},
+    {"name": "debit", "tags": ["accounting", "finance"]},
+    {"name": "credit", "tags": ["accounting", "finance"]},
+    {"name": "receipt", "tags": ["document", "finance"]},
+    {"name": "budget", "tags": ["planning", "finance"]},
+    {"name": "forecast", "tags": ["planning", "finance"]},
+    {"name": "deadline", "tags": ["time", "compliance"]},
+    {"name": "bank_account", "tags": ["asset", "finance"]},
+    {"name": "contract", "tags": ["document", "legal"]}
+  ],
+  "relationships": [
+    {"source": "invoice", "target": "payment", "weight": 0.9},
+    {"source": "invoice", "target": "customer", "weight": 0.85},
+    {"source": "invoice", "target": "tax", "weight": 0.8},
+    {"source": "invoice", "target": "revenue", "weight": 0.75},
+    {"source": "payment", "target": "bank_account", "weight": 0.85},
+    {"source": "payment", "target": "deadline", "weight": 0.7},
+    {"source": "customer", "target": "contract", "weight": 0.7},
+    {"source": "customer", "target": "revenue", "weight": 0.6},
+    {"source": "revenue", "target": "profit", "weight": 0.8},
+    {"source": "expense", "target": "loss", "weight": 0.6},
+    {"source": "expense", "target": "receipt", "weight": 0.8},
+    {"source": "tax", "target": "vat", "weight": 0.9},
+    {"source": "tax", "target": "deadline", "weight": 0.85},
+    {"source": "profit", "target": "balance_sheet", "weight": 0.7},
+    {"source": "cash_flow", "target": "bank_account", "weight": 0.8},
+    {"source": "budget", "target": "forecast", "weight": 0.8},
+    {"source": "budget", "target": "expense", "weight": 0.75},
+    {"source": "debit", "target": "credit", "weight": 0.95},
+    {"source": "debit", "target": "account", "weight": 0.8},
+    {"source": "credit", "target": "account", "weight": 0.8}
+  ],
+  "facts": [
+    {"domain": "finance", "key": "double_entry", "value": "Every transaction has equal debit and credit entries"},
+    {"domain": "finance", "key": "cash_basis", "value": "Revenue recorded when payment received, not when invoiced"},
+    {"domain": "finance", "key": "accrual_basis", "value": "Revenue recorded when earned, regardless of payment timing"}
+  ]
+}

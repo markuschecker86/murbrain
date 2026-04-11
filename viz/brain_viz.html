@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>MurBrain — Neural Network Visualization</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500&family=Outfit:wght@300;400;600&display=swap');
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#010208;overflow:hidden;font-family:'JetBrains Mono',monospace;color:#fff;-webkit-tap-highlight-color:transparent}
+canvas{display:block}
+
+#hud{position:fixed;top:20px;left:20px;z-index:20;pointer-events:none}
+#hud .header{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+#hud .title{font-family:'Outfit',sans-serif;font-size:14px;font-weight:600;color:rgba(255,255,255,.7);letter-spacing:2.5px;text-transform:uppercase}
+#hud .live{display:flex;align-items:center;gap:6px}
+#hud .live .dot{width:7px;height:7px;border-radius:50%;background:#0f6;animation:blink 2s ease-in-out infinite;box-shadow:0 0 8px rgba(0,255,100,.5)}
+#hud .live span{font-size:10px;color:rgba(0,255,100,.6);letter-spacing:1px}
+@keyframes blink{0%,100%{opacity:.3}50%{opacity:1}}
+#hud .stats{font-size:10.5px;color:rgba(130,170,255,.4);line-height:1.7;letter-spacing:.3px}
+#hud .stats b{color:rgba(130,170,255,.65);font-weight:400}
+
+#info-panel{position:fixed;top:50%;right:30px;transform:translateY(-50%);z-index:20;
+  background:rgba(2,4,15,.88);border:1px solid rgba(80,144,255,.15);border-radius:6px;
+  padding:16px 20px;min-width:280px;max-width:320px;backdrop-filter:blur(12px);
+  font-size:11px;line-height:1.6;display:none;pointer-events:none}
+#info-panel .agent-name{font-family:'Outfit',sans-serif;font-size:16px;font-weight:600;letter-spacing:1px;margin-bottom:4px}
+#info-panel .agent-tier{font-size:10px;color:rgba(255,255,255,.4);margin-bottom:10px;letter-spacing:.5px}
+#info-panel .agent-desc{color:rgba(255,255,255,.55);margin-bottom:10px;font-size:10.5px}
+#info-panel .agent-conn{color:rgba(255,255,255,.35);font-size:10px}
+#info-panel .agent-conn span{color:rgba(130,170,255,.6)}
+
+#footer{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:20;
+  font-size:10px;color:rgba(255,255,255,.18);letter-spacing:.5px;pointer-events:none;white-space:nowrap}
+
+#flash{position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;transition:opacity .15s}
+
+.tier-label{position:absolute;z-index:15;font-family:'Outfit',sans-serif;font-size:11px;
+  letter-spacing:1.5px;text-transform:uppercase;pointer-events:none;opacity:.45;
+  text-shadow:0 0 20px currentColor;white-space:nowrap}
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div class="header">
+    <div class="title">MurBrain Neural Activity</div>
+    <div class="live"><span class="dot"></span><span>LIVE</span></div>
+  </div>
+  <div class="stats">
+    Neurons: <b id="sN">51</b> &nbsp;&nbsp; Synapses: <b id="sS">~35</b><br>
+    Activations: <b id="sA">0</b> &nbsp;&nbsp; Rate: <b id="sR">0.00</b> act/sec
+  </div>
+</div>
+
+<div id="info-panel">
+  <div class="agent-name" id="ipName"></div>
+  <div class="agent-tier" id="ipTier"></div>
+  <div class="agent-desc" id="ipDesc"></div>
+  <div class="agent-conn" id="ipConn"></div>
+</div>
+
+<div id="footer">&#9889; Spreading Activation &middot; &#128279; Hebbian Learning &middot; &#9201; Temporal Decay &middot; &#128190; Pure SQLite</div>
+
+<div id="flash"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+
+/* ═══════════════════════════════════════════
+   TIER & AGENT DATA
+   ═══════════════════════════════════════════ */
+var TIERS = [
+  { name:"Kern", color:0x00D9FF, colorArr:[0,217,255], radius:[0,1.5],
+    agents:["MurAgent","WatchdogAgent","MetaAgent","VaultAgent","AutomationAgent"] },
+  { name:"Vibecoder", color:0x00E676, colorArr:[0,230,118], radius:[2.0,3.5],
+    agents:["VibeFlowAgent","PromptAgent","GitAgent","TestPilotAgent","DocAgent","RefactorAgent","CloneAgent","FocusAgent"] },
+  { name:"Deployment", color:0x76FF03, colorArr:[118,255,3], radius:[2.0,3.5],
+    agents:["DeployAgent","ExperimentAgent","ABTestAgent"] },
+  { name:"Business", color:0xFFB300, colorArr:[255,179,0], radius:[3.0,4.5],
+    agents:["FinanceAgent","PricingAgent","LegalAgent","InvestmentAgent","MonetizeAgent"] },
+  { name:"Marketing", color:0xFF5252, colorArr:[255,82,82], radius:[3.0,4.5],
+    agents:["ContentAgent","CustomerAgent","FeedbackAgent","PersonaAgent","NetworkAgent","LaunchAgent","OutreachAgent"] },
+  { name:"Intelligence", color:0x00BCD4, colorArr:[0,188,212], radius:[3.5,5.0],
+    agents:["ResearchAgent","PredictionAgent","SpyAgent","IdeaAgent","BenchmarkAgent","ScraperAgent"] },
+  { name:"Lifestyle", color:0xE040FB, colorArr:[224,64,251], radius:[3.5,5.0],
+    agents:["ScheduleAgent","MoodAgent","GamificationAgent","NightShiftAgent","MaintenanceAgent","FileAgent","VoiceAgent","MobileAgent"] },
+  { name:"Infra", color:0x78909C, colorArr:[120,144,156], radius:[4.0,5.5],
+    agents:["HiveAgent","OllamaAgent","DockerAgent","MailAgent","BackupAgent","CacheAgent","LogAgent","MonitorAgent","UpdateAgent"] }
+];
+
+var DESCRIPTIONS = {
+  MurAgent:"CEO. Empf\u00e4ngt alle User-Anfragen, routet zu Agents, koordiniert Workflows.",
+  WatchdogAgent:"System-Monitoring. CPU, RAM, Disk, Ollama. Eskaliert bei Anomalien.",
+  MetaAgent:"Agent-Optimierung. Performance-Tuning, Prompt-Verbesserung.",
+  VaultAgent:"Verschl\u00fcsselter Tresor. API-Keys, Credentials, IBAN. AES-256.",
+  AutomationAgent:"Pattern-Erkennung. Automatisiert wiederkehrende Workflows.",
+  VibeFlowAgent:"Session-Tracking. Auto-Briefings, Context-Management.",
+  PromptAgent:"Prompt-Library. Optimierung, Provider-Matching.",
+  GitAgent:"Auto-Commits, Branching, Changelog, Merge-Resolution.",
+  TestPilotAgent:"Test-Generierung. Edge Cases, Regression, Coverage.",
+  DocAgent:"README, API-Docs, Kommentare, Mermaid-Diagramme.",
+  RefactorAgent:"Code-Smells, Komplexit\u00e4t, Splits, Modernisierung.",
+  CloneAgent:"Projekt-Bootstrapping aus eigenen Patterns.",
+  FocusAgent:"Anti-Ablenkung. Pomodoro, Scope-Creep-Warnung.",
+  DeployAgent:"Docker, Nginx, SSL, Cloudflare, Rollback.",
+  ExperimentAgent:"Sandbox, Hypothesen, A/B, Graduation.",
+  ABTestAgent:"Datengetriebene A/B Tests f\u00fcr alles.",
+  FinanceAgent:"SVS, ESt, USt, KU-Grenze, EAR. Steuern & Buchhaltung.",
+  PricingAgent:"Zeiterfassung, Kalkulation, Angebote.",
+  LegalAgent:"DSGVO, Impressum, AGB, Vertr\u00e4ge, Lizenzen.",
+  InvestmentAgent:"R\u00fccklagen, Steuerreserve, Pension.",
+  MonetizeAgent:"Revenue-Finder, Upsells, Freemium, Passive Income.",
+  ContentAgent:"Social Media, Posting, Analytics.",
+  CustomerAgent:"E-Mail, CRM, Angebote, Follow-Up.",
+  FeedbackAgent:"Sentiment, Feature-Requests, Bug-Extraktion.",
+  PersonaAgent:"Multi-Brand, Tone, Zielgruppen.",
+  NetworkAgent:"Kontaktpflege, Events, Referrals.",
+  LaunchAgent:"Produkt-Launches koordinieren.",
+  OutreachAgent:"Akquise, Personalisierung, Anti-Spam.",
+  ResearchAgent:"F\u00f6rderungen, News, Marktanalyse scannen.",
+  PredictionAgent:"Wochen-Forecast, Trend-Erkennung.",
+  SpyAgent:"Wettbewerber-Preise, Features, Strategie.",
+  IdeaAgent:"Brainstorming, Feature-Priorisierung.",
+  BenchmarkAgent:"AI-Kosten, Performance-Vergleiche.",
+  ScraperAgent:"Web-Scraping, Preis-Monitoring, Daten-Extraktion.",
+  ScheduleAgent:"Termine, Fristen, SVS-Quartale, UVA-Deadlines.",
+  MoodAgent:"Stimmungs-Tracking, Burnout-Pr\u00e4vention.",
+  GamificationAgent:"Achievements, Streaks, Motivation.",
+  NightShiftAgent:"22:00-07:00 autonome Nachtarbeit.",
+  MaintenanceAgent:"Backup, DB-Optimierung, Cleanup.",
+  FileAgent:"Datei-Organisation, Duplikate, Auto-Archiv.",
+  VoiceAgent:"Sprachsteuerung, TTS, Diktat.",
+  MobileAgent:"Push-Notifications, Morning-Report.",
+  HiveAgent:"Dell 5810 Hardware-Management.",
+  OllamaAgent:"Lokale LLM-Verwaltung, Modell-Routing.",
+  DockerAgent:"Container, Compose, Portainer.",
+  MailAgent:"E-Mail senden/empfangen, Templates.",
+  BackupAgent:"Inkrementelle Backups, Point-in-Time Recovery.",
+  CacheAgent:"Query-Cache, Model-Cache, TTL, Invalidation.",
+  LogAgent:"Structured Logging, Aggregation, Alerts.",
+  MonitorAgent:"Uptime, Health-Checks, Dashboards.",
+  UpdateAgent:"System-Updates, Ollama-Updates, Security-Patches."
+};
+
+var SYNAPSE_DEFS = [
+  ["MurAgent","WatchdogAgent",0.99],["MurAgent","MetaAgent",0.95],
+  ["MurAgent","VaultAgent",0.93],["MurAgent","AutomationAgent",0.90],
+  ["MurAgent","FinanceAgent",0.95],["MurAgent","ContentAgent",0.85],
+  ["MurAgent","ScheduleAgent",0.90],["MurAgent","CustomerAgent",0.88],
+  ["FinanceAgent","PricingAgent",0.92],["FinanceAgent","LegalAgent",0.85],
+  ["FinanceAgent","InvestmentAgent",0.88],["FinanceAgent","MonetizeAgent",0.80],
+  ["VibeFlowAgent","GitAgent",0.93],["VibeFlowAgent","TestPilotAgent",0.88],
+  ["VibeFlowAgent","DocAgent",0.82],["VibeFlowAgent","RefactorAgent",0.85],
+  ["GitAgent","DeployAgent",0.90],["DeployAgent","DockerAgent",0.92],
+  ["ContentAgent","CustomerAgent",0.85],["ContentAgent","PersonaAgent",0.80],
+  ["CustomerAgent","OutreachAgent",0.82],["CustomerAgent","FeedbackAgent",0.78],
+  ["ResearchAgent","PredictionAgent",0.87],["ResearchAgent","SpyAgent",0.83],
+  ["SpyAgent","ScraperAgent",0.90],["IdeaAgent","ExperimentAgent",0.80],
+  ["NightShiftAgent","MaintenanceAgent",0.92],["NightShiftAgent","BackupAgent",0.88],
+  ["NightShiftAgent","ScraperAgent",0.85],["NightShiftAgent","BenchmarkAgent",0.80],
+  ["WatchdogAgent","HiveAgent",0.95],["HiveAgent","OllamaAgent",0.92],
+  ["HiveAgent","DockerAgent",0.90],["HiveAgent","MonitorAgent",0.88],
+  ["ScheduleAgent","FinanceAgent",0.85],["ScheduleAgent","NightShiftAgent",0.82]
+];
+
+// VaultAgent -> all others at 0.5
+var allAgentNames = [];
+TIERS.forEach(function(t){ t.agents.forEach(function(a){ allAgentNames.push(a); }); });
+allAgentNames.forEach(function(name){
+  if(name !== "VaultAgent") SYNAPSE_DEFS.push(["VaultAgent", name, 0.5]);
+});
+
+/* ═══════════════════════════════════════════
+   CONFIG
+   ═══════════════════════════════════════════ */
+var DECAY = 0.978;
+var SPREAD_K = 0.6;
+var HEBB_K = 0.08;
+var SUB_PARTICLES_MIN = 5;
+var SUB_PARTICLES_MAX = 15;
+var SYNAPSE_PARTICLES = 3500;
+var NEBULA_PARTICLES = 2500;
+
+/* ═══════════════════════════════════════════
+   THREE.JS SETUP
+   ═══════════════════════════════════════════ */
+var W = window.innerWidth, H = window.innerHeight;
+var scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x010208, 0.008);
+
+var camera = new THREE.PerspectiveCamera(50, W/H, 0.1, 800);
+camera.position.set(0, 4, 18);
+
+var renderer = new THREE.WebGLRenderer({antialias:true, alpha:false, powerPreference:"high-performance"});
+renderer.setSize(W, H);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.8;
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+/* ═══════════════════════════════════════════
+   PUMPKIN GEOMETRY (Steirischer Olkurbis)
+   ═══════════════════════════════════════════ */
+function pumpkinGeo(scale){
+  scale = scale || 1.0;
+  var geo = new THREE.SphereGeometry(6.5 * scale, 64, 48);
+  var pos = geo.attributes.position;
+  var v = new THREE.Vector3();
+  for(var i = 0; i < pos.count; i++){
+    v.set(pos.getX(i), pos.getY(i), pos.getZ(i));
+    var theta = Math.atan2(v.z, v.x);
+    var r = v.length();
+    var ribs = Math.cos(theta * 5) * 0.15;
+    var flatTop = 1 - Math.exp(-Math.pow(v.y - 6, 2) / 3) * 0.3;
+    var flatBot = 1 - Math.exp(-Math.pow(v.y + 5, 2) / 4) * 0.2;
+    var s = (1 + ribs) * flatTop * flatBot;
+    v.normalize().multiplyScalar(r * s);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/* ═══════════════════════════════════════════
+   PUMPKIN SHELL
+   ═══════════════════════════════════════════ */
+var pumpkinGroup = new THREE.Group();
+scene.add(pumpkinGroup);
+
+var shellGeo1 = pumpkinGeo(1.0);
+var shellMat1 = new THREE.MeshBasicMaterial({
+  color:0x33cc55, wireframe:true, transparent:true, opacity:0.09,
+  blending:THREE.AdditiveBlending, depthWrite:false
+});
+pumpkinGroup.add(new THREE.Mesh(shellGeo1, shellMat1));
+
+var shellGeo2 = pumpkinGeo(1.035);
+var shellMat2 = new THREE.MeshBasicMaterial({
+  color:0x33cc55, wireframe:true, transparent:true, opacity:0.035,
+  blending:THREE.AdditiveBlending, depthWrite:false
+});
+pumpkinGroup.add(new THREE.Mesh(shellGeo2, shellMat2));
+
+// Stem
+var stemGeo = new THREE.CylinderGeometry(0.2, 0.35, 1.8, 8);
+var stem = new THREE.Mesh(stemGeo, new THREE.MeshBasicMaterial({color:0x8B4513, transparent:true, opacity:0.6}));
+stem.position.set(0, 6.6, 0);
+stem.rotation.z = 0.12;
+pumpkinGroup.add(stem);
+
+/* ═══════════════════════════════════════════
+   LIGHTS
+   ═══════════════════════════════════════════ */
+scene.add(new THREE.AmbientLight(0x0a1030, 0.2));
+var lightDefs = [
+  {color:0x00D9FF, int:0.5, pos:[8,10,6], phase:0},
+  {color:0xE040FB, int:0.35, pos:[-10,-4,8], phase:1.5},
+  {color:0xFFB300, int:0.3, pos:[6,-6,-10], phase:3.0},
+  {color:0x00E676, int:0.25, pos:[-7,8,-6], phase:4.5}
+];
+var pointLights = [];
+lightDefs.forEach(function(l){
+  var pl = new THREE.PointLight(l.color, l.int, 80);
+  pl.position.set(l.pos[0], l.pos[1], l.pos[2]);
+  scene.add(pl);
+  pointLights.push({light:pl, baseInt:l.int, phase:l.phase});
+});
+
+/* ═══════════════════════════════════════════
+   STARFIELD (5000)
+   ═══════════════════════════════════════════ */
+var starGeo = new THREE.BufferGeometry();
+var starPos = new Float32Array(5000*3);
+var starCol = new Float32Array(5000*3);
+for(var i=0;i<5000;i++){
+  var sr=100+Math.random()*250, st=Math.random()*Math.PI*2, sp=Math.acos(2*Math.random()-1);
+  starPos[i*3]=sr*Math.sin(sp)*Math.cos(st);
+  starPos[i*3+1]=sr*Math.sin(sp)*Math.sin(st);
+  starPos[i*3+2]=sr*Math.cos(sp);
+  var br=0.15+Math.random()*0.5;
+  starCol[i*3]=br*0.6; starCol[i*3+1]=br*0.7; starCol[i*3+2]=br;
+}
+starGeo.setAttribute("position",new THREE.BufferAttribute(starPos,3));
+starGeo.setAttribute("color",new THREE.BufferAttribute(starCol,3));
+scene.add(new THREE.Points(starGeo,new THREE.PointsMaterial({size:0.15,transparent:true,opacity:0.5,vertexColors:true,depthWrite:false})));
+
+/* ═══════════════════════════════════════════
+   GLOW TEXTURES
+   ═══════════════════════════════════════════ */
+function makeGlowTex(size,r,g,b){
+  var c=document.createElement("canvas");c.width=c.height=size;
+  var cx=c.getContext("2d");
+  var gr=cx.createRadialGradient(size/2,size/2,0,size/2,size/2,size/2);
+  gr.addColorStop(0,"rgba(255,255,255,1)");
+  gr.addColorStop(0.06,"rgba(255,255,255,0.8)");
+  gr.addColorStop(0.15,"rgba("+r+","+g+","+b+",0.5)");
+  gr.addColorStop(0.4,"rgba("+r+","+g+","+b+",0.08)");
+  gr.addColorStop(0.7,"rgba("+r+","+g+","+b+",0.01)");
+  gr.addColorStop(1,"rgba(0,0,0,0)");
+  cx.fillStyle=gr;cx.fillRect(0,0,size,size);
+  return new THREE.CanvasTexture(c);
+}
+function makeParticleTex(size){
+  var c=document.createElement("canvas");c.width=c.height=size;
+  var cx=c.getContext("2d");
+  var gr=cx.createRadialGradient(size/2,size/2,0,size/2,size/2,size/2);
+  gr.addColorStop(0,"rgba(255,255,255,1)");
+  gr.addColorStop(0.25,"rgba(200,220,255,0.5)");
+  gr.addColorStop(0.6,"rgba(100,150,255,0.08)");
+  gr.addColorStop(1,"rgba(0,0,0,0)");
+  cx.fillStyle=gr;cx.fillRect(0,0,size,size);
+  return new THREE.CanvasTexture(c);
+}
+var particleTex=makeParticleTex(64);
+var tierGlowTextures={};
+TIERS.forEach(function(t){ tierGlowTextures[t.name]=makeGlowTex(128,t.colorArr[0],t.colorArr[1],t.colorArr[2]); });
+
+/* ═══════════════════════════════════════════
+   POSITION AGENTS
+   ═══════════════════════════════════════════ */
+var agents=[];
+var agentByName={};
+var nonKernTiers=TIERS.slice(1);
+var sectorSize=(Math.PI*2)/nonKernTiers.length;
+
+TIERS.forEach(function(tier,ti){
+  tier.agents.forEach(function(name,ai){
+    var pos;
+    if(ti===0){
+      var angle=(ai/tier.agents.length)*Math.PI*2;
+      var rad=tier.radius[0]+Math.random()*(tier.radius[1]-tier.radius[0]);
+      pos=new THREE.Vector3(Math.cos(angle)*rad,(Math.random()-0.5)*1.5,Math.sin(angle)*rad);
+    } else {
+      var sectorIdx=ti-1;
+      var sectorCenter=sectorIdx*sectorSize+sectorSize*0.5;
+      var agentAngle=sectorCenter+(ai/tier.agents.length-0.5)*sectorSize*0.75;
+      var rad=tier.radius[0]+Math.random()*(tier.radius[1]-tier.radius[0]);
+      pos=new THREE.Vector3(Math.cos(agentAngle)*rad,(Math.random()-0.5)*3.0,Math.sin(agentAngle)*rad);
+    }
+    var agent={name:name,tier:tier.name,tierIdx:ti,tierData:tier,pos:pos,
+      activation:0.05+Math.random()*0.08,baseA:0.05,phase:Math.random()*Math.PI*2,
+      firingPct:(10+Math.random()*30).toFixed(1)};
+    agents.push(agent);
+    agentByName[name]=agents.length-1;
+  });
+});
+
+/* ═══════════════════════════════════════════
+   BUILD SYNAPSES
+   ═══════════════════════════════════════════ */
+var synapses=[];
+SYNAPSE_DEFS.forEach(function(def){
+  var fi=agentByName[def[0]], ti=agentByName[def[1]];
+  if(fi!==undefined&&ti!==undefined) synapses.push({from:fi,to:ti,weight:def[2],baseWeight:def[2]});
+});
+var adjacency={};
+agents.forEach(function(a,i){adjacency[i]=[];});
+synapses.forEach(function(s){
+  if(s.weight>=0.7){adjacency[s.from].push(s.to);adjacency[s.to].push(s.from);}
+});
+
+/* ═══════════════════════════════════════════
+   RENDER NEURONS
+   ═══════════════════════════════════════════ */
+var neuronData=[];
+var rayTargets=[];
+agents.forEach(function(agent,i){
+  var tc=new THREE.Color(agent.tierData.color);
+  var rad=(agent.tierIdx===0)?0.22:0.16+Math.random()*0.05;
+  var pos=agent.pos;
+
+  var coreGeo=new THREE.SphereGeometry(rad*0.5,10,10);
+  var coreMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.95});
+  var core=new THREE.Mesh(coreGeo,coreMat);core.position.copy(pos);scene.add(core);
+
+  var bodyGeo=new THREE.SphereGeometry(rad,14,14);
+  var bodyMat=new THREE.MeshBasicMaterial({color:tc,transparent:true,opacity:0.4,depthWrite:false});
+  var body=new THREE.Mesh(bodyGeo,bodyMat);body.position.copy(pos);body.userData={nid:i};
+  scene.add(body);rayTargets.push(body);
+
+  var glows=[];
+  for(var l=0;l<3;l++){
+    var gr=rad*(3+l*2.5);
+    var gMat=new THREE.MeshBasicMaterial({color:tc,transparent:true,opacity:0.03-l*0.008,
+      side:THREE.BackSide,depthWrite:false,blending:THREE.AdditiveBlending});
+    var gMesh=new THREE.Mesh(new THREE.SphereGeometry(gr,8,8),gMat);
+    gMesh.position.copy(pos);scene.add(gMesh);glows.push(gMesh);
+  }
+
+  var spMat=new THREE.SpriteMaterial({map:tierGlowTextures[agent.tier],transparent:true,opacity:0.25,
+    blending:THREE.AdditiveBlending,depthWrite:false});
+  var sprite=new THREE.Sprite(spMat);sprite.position.copy(pos);sprite.scale.set(rad*8,rad*8,1);
+  scene.add(sprite);
+
+  neuronData.push({core:core,body:body,glows:glows,sprite:sprite,rad:rad});
+});
+
+/* ═══════════════════════════════════════════
+   SUB-PARTICLES (5-15 per agent)
+   ═══════════════════════════════════════════ */
+var subParticles=[];
+agents.forEach(function(agent,i){
+  var count=SUB_PARTICLES_MIN+Math.floor(Math.random()*(SUB_PARTICLES_MAX-SUB_PARTICLES_MIN));
+  for(var j=0;j<count;j++){
+    var angle=Math.random()*Math.PI*2,phi=Math.acos(2*Math.random()-1),dist=0.3+Math.random()*0.6;
+    subParticles.push({agentIdx:i,
+      offset:new THREE.Vector3(Math.sin(phi)*Math.cos(angle)*dist,Math.sin(phi)*Math.sin(angle)*dist,Math.cos(phi)*dist),
+      orbitSpeed:0.3+Math.random()*0.7,orbitPhase:Math.random()*Math.PI*2});
+  }
+});
+var subGeo=new THREE.BufferGeometry();
+var subPos=new Float32Array(subParticles.length*3);
+var subCol=new Float32Array(subParticles.length*3);
+subParticles.forEach(function(sp,i){
+  var a=agents[sp.agentIdx];
+  subPos[i*3]=a.pos.x+sp.offset.x;subPos[i*3+1]=a.pos.y+sp.offset.y;subPos[i*3+2]=a.pos.z+sp.offset.z;
+  var c=a.tierData.colorArr;subCol[i*3]=c[0]/255;subCol[i*3+1]=c[1]/255;subCol[i*3+2]=c[2]/255;
+});
+subGeo.setAttribute("position",new THREE.BufferAttribute(subPos,3));
+subGeo.setAttribute("color",new THREE.BufferAttribute(subCol,3));
+var subMesh=new THREE.Points(subGeo,new THREE.PointsMaterial({size:0.06,vertexColors:true,transparent:true,opacity:0.6,
+  blending:THREE.AdditiveBlending,depthWrite:false,map:particleTex,sizeAttenuation:true}));
+scene.add(subMesh);
+
+/* ═══════════════════════════════════════════
+   SYNAPSE RENDERING
+   ═══════════════════════════════════════════ */
+var synMeshes=[];
+synapses.forEach(function(s){
+  var ap=agents[s.from].pos, bp=agents[s.to].pos;
+  var mx=(ap.x+bp.x)/2, my=(ap.y+bp.y)/2, mz=(ap.z+bp.z)/2;
+  var dx=bp.x-ap.x, dy=bp.y-ap.y, dz=bp.z-ap.z;
+  var len=Math.sqrt(dx*dx+dy*dy+dz*dz)||1;
+  var px=dy*0.5-dz*0.3, py=dz*0.4-dx*0.5, pz=dx*0.3-dy*0.4;
+  var plen=Math.sqrt(px*px+py*py+pz*pz)||1;
+  var offsetMag=len*0.2+Math.random()*len*0.15;
+  var sign=Math.random()>0.5?1:-1;
+  mx+=px/plen*offsetMag*sign; my+=py/plen*offsetMag*sign; mz+=pz/plen*offsetMag*sign;
+
+  var curve=new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(ap.x,ap.y,ap.z),new THREE.Vector3(mx,my,mz),new THREE.Vector3(bp.x,bp.y,bp.z));
+  var pts=curve.getPoints(32);
+  var geo=new THREE.BufferGeometry().setFromPoints(pts);
+  var mat=new THREE.LineBasicMaterial({color:0x1a3a6a,transparent:true,opacity:0.06,blending:THREE.AdditiveBlending,depthWrite:false});
+  var line=new THREE.Line(geo,mat);scene.add(line);
+  var mat2=new THREE.LineBasicMaterial({color:agents[s.from].tierData.color,transparent:true,opacity:0.02,blending:THREE.AdditiveBlending,depthWrite:false});
+  var line2=new THREE.Line(geo.clone(),mat2);scene.add(line2);
+  synMeshes.push({line:line,line2:line2,mat:mat,mat2:mat2,curve:curve});
+});
+
+/* ═══════════════════════════════════════════
+   PARTICLES: 3500 synapse + 2500 nebula
+   ═══════════════════════════════════════════ */
+var totalParticles=SYNAPSE_PARTICLES+NEBULA_PARTICLES;
+var pGeo=new THREE.BufferGeometry();
+var pPos=new Float32Array(totalParticles*3);
+var pCol=new Float32Array(totalParticles*3);
+var pDat=[];
+
+for(var i=0;i<SYNAPSE_PARTICLES;i++){
+  var si=Math.floor(Math.random()*synapses.length);
+  pDat.push({type:"syn",si:si,t:Math.random(),spd:0.002+Math.random()*0.006,baseSpd:0.002+Math.random()*0.006});
+  var sc=agents[synapses[si].from].tierData.colorArr;
+  pCol[i*3]=sc[0]/255*0.5;pCol[i*3+1]=sc[1]/255*0.5;pCol[i*3+2]=sc[2]/255*0.5;
+}
+for(var i=0;i<NEBULA_PARTICLES;i++){
+  var idx=SYNAPSE_PARTICLES+i;
+  var theta=Math.random()*Math.PI*2, phi=Math.acos(2*Math.random()-1), r=Math.random()*5.5;
+  var px=r*Math.sin(phi)*Math.cos(theta), py=r*Math.sin(phi)*Math.sin(theta)*0.85, pz=r*Math.cos(phi);
+  pDat.push({type:"nebula",x:px,y:py,z:pz,vx:(Math.random()-0.5)*0.005,vy:(Math.random()-0.5)*0.005,vz:(Math.random()-0.5)*0.005});
+  pPos[idx*3]=px;pPos[idx*3+1]=py;pPos[idx*3+2]=pz;
+  pCol[idx*3]=0.08;pCol[idx*3+1]=0.12;pCol[idx*3+2]=0.25;
+}
+pGeo.setAttribute("position",new THREE.BufferAttribute(pPos,3));
+pGeo.setAttribute("color",new THREE.BufferAttribute(pCol,3));
+var particleMesh=new THREE.Points(pGeo,new THREE.PointsMaterial({size:0.08,vertexColors:true,transparent:true,opacity:0.7,
+  blending:THREE.AdditiveBlending,depthWrite:false,map:particleTex,sizeAttenuation:true}));
+scene.add(particleMesh);
+
+/* ═══════════════════════════════════════════
+   TIER LABELS (HTML overlays)
+   ═══════════════════════════════════════════ */
+var tierLabels=[];
+TIERS.forEach(function(tier){
+  var div=document.createElement("div");div.className="tier-label";
+  div.textContent=tier.name.toUpperCase();
+  div.style.color="rgb("+tier.colorArr.join(",")+")";
+  document.body.appendChild(div);
+  var cx=0,cy=0,cz=0,cnt=0;
+  agents.forEach(function(a){if(a.tier===tier.name){cx+=a.pos.x;cy+=a.pos.y;cz+=a.pos.z;cnt++;}});
+  if(cnt>0){cx/=cnt;cy/=cnt;cz/=cnt;}
+  tierLabels.push({div:div,worldPos:new THREE.Vector3(cx,cy+1.2,cz)});
+});
+function updateTierLabels(){
+  tierLabels.forEach(function(tl){
+    var v=tl.worldPos.clone().project(camera);
+    if(v.z>1){tl.div.style.display="none";return;}
+    tl.div.style.display="block";
+    tl.div.style.left=(v.x*0.5+0.5)*W+"px";
+    tl.div.style.top=(-v.y*0.5+0.5)*H+"px";
+  });
+}
+
+/* ═══════════════════════════════════════════
+   INTERACTION
+   ═══════════════════════════════════════════ */
+var raycaster=new THREE.Raycaster();
+var mouse=new THREE.Vector2();
+var isDrag=false,dragDist=0,lastPX=0,lastPY=0;
+var camTheta=0,camPhi=Math.PI/2.2,camR=18;
+var targetTheta=camTheta,targetPhi=camPhi,targetR=camR;
+var autoRotate=true,lastInteraction=0;
+var spaceshipMode=false,mouseLookX=0,mouseLookY=0;
+
+function onDown(x,y){isDrag=true;dragDist=0;lastPX=x;lastPY=y;lastInteraction=performance.now();autoRotate=false;}
+function onMove(x,y){
+  if(spaceshipMode&&!isDrag){mouseLookX=(x/W-0.5)*2;mouseLookY=(y/H-0.5)*2;}
+  if(!isDrag)return;
+  var dx=x-lastPX,dy=y-lastPY;dragDist+=Math.abs(dx)+Math.abs(dy);
+  targetTheta-=dx*0.004;targetPhi-=dy*0.004;
+  targetPhi=Math.max(0.15,Math.min(Math.PI-0.15,targetPhi));
+  lastPX=x;lastPY=y;
+}
+function onUp(x,y){
+  if(isDrag&&dragDist<6){
+    mouse.x=(x/W)*2-1;mouse.y=-(y/H)*2+1;
+    raycaster.setFromCamera(mouse,camera);
+    var hits=raycaster.intersectObjects(rayTargets);
+    if(hits.length>0){
+      var nid=hits[0].object.userData.nid;
+      spreadActivation(nid);showInfoPanel(nid);
+      flashScreen(agents[nid].tierData.colorArr);
+      pumpkinPulseTime=performance.now();
+    } else { hideInfoPanel(); }
+  }
+  isDrag=false;
+}
+
+renderer.domElement.addEventListener("mousedown",function(e){onDown(e.clientX,e.clientY);});
+renderer.domElement.addEventListener("mousemove",function(e){onMove(e.clientX,e.clientY);});
+window.addEventListener("mouseup",function(e){onUp(e.clientX,e.clientY);});
+renderer.domElement.addEventListener("wheel",function(e){
+  targetR+=e.deltaY*0.02;targetR=Math.max(3,Math.min(45,targetR));
+  lastInteraction=performance.now();autoRotate=false;
+},{passive:true});
+
+renderer.domElement.addEventListener("touchstart",function(e){e.preventDefault();
+  if(e.touches.length===1)onDown(e.touches[0].clientX,e.touches[0].clientY);},{passive:false});
+renderer.domElement.addEventListener("touchmove",function(e){e.preventDefault();
+  if(e.touches.length===1)onMove(e.touches[0].clientX,e.touches[0].clientY);
+  else if(e.touches.length===2){
+    var d=Math.sqrt(Math.pow(e.touches[0].clientX-e.touches[1].clientX,2)+Math.pow(e.touches[0].clientY-e.touches[1].clientY,2));
+    if(this._lastPinch){targetR-=(d-this._lastPinch)*0.04;targetR=Math.max(3,Math.min(45,targetR));}
+    this._lastPinch=d;}},{passive:false});
+renderer.domElement.addEventListener("touchend",function(e){
+  if(e.changedTouches.length)onUp(e.changedTouches[0].clientX,e.changedTouches[0].clientY);this._lastPinch=null;});
+
+/* ═══════════════════════════════════════════
+   INFO PANEL
+   ═══════════════════════════════════════════ */
+var infoPanel=document.getElementById("info-panel");
+function showInfoPanel(nid){
+  var a=agents[nid];
+  document.getElementById("ipName").textContent=a.name.toUpperCase();
+  document.getElementById("ipName").style.color="rgb("+a.tierData.colorArr.join(",")+")";
+  document.getElementById("ipTier").textContent="Tier: "+a.tier+" \u00b7 firing "+a.firingPct+"%";
+  document.getElementById("ipDesc").textContent=DESCRIPTIONS[a.name]||"";
+  var conns=(adjacency[nid]||[]).map(function(ci){return agents[ci].name;});
+  document.getElementById("ipConn").innerHTML=conns.length>0?
+    "\u2192 "+conns.map(function(n){return"<span>"+n+"</span>";}).join(", "):"";
+  infoPanel.style.display="block";
+  infoPanel.style.borderColor="rgba("+a.tierData.colorArr.join(",")+",0.3)";
+}
+function hideInfoPanel(){infoPanel.style.display="none";}
+
+/* ═══════════════════════════════════════════
+   FLASH EFFECT
+   ═══════════════════════════════════════════ */
+var $flash=document.getElementById("flash");
+function flashScreen(col){
+  $flash.style.background="radial-gradient(circle,rgba("+col[0]+","+col[1]+","+col[2]+",0.08),transparent 70%)";
+  $flash.style.opacity="1";setTimeout(function(){$flash.style.opacity="0";},130);
+}
+
+/* ═══════════════════════════════════════════
+   SPREADING ACTIVATION
+   ═══════════════════════════════════════════ */
+var activationCount=0,activationTimes=[];
+function spreadActivation(startId){
+  activationCount++;activationTimes.push(performance.now());
+  agents[startId].activation=1.0;
+  var queue=[[startId,1.0]],visited=new Set();
+  while(queue.length>0){
+    var item=queue.shift(),cur=item[0],str=item[1];
+    if(visited.has(cur)||str<0.04)continue;
+    visited.add(cur);agents[cur].activation=Math.max(agents[cur].activation,str);
+    for(var i=0;i<synapses.length;i++){
+      var s=synapses[i];
+      if(s.from===cur&&!visited.has(s.to)){queue.push([s.to,str*s.weight*SPREAD_K]);s.weight=Math.min(1.0,s.weight+HEBB_K*str);}
+      if(s.to===cur&&!visited.has(s.from)){queue.push([s.from,str*s.weight*SPREAD_K*0.4]);s.weight=Math.min(1.0,s.weight+HEBB_K*str*0.4);}
+    }
+  }
+}
+
+/* ═══════════════════════════════════════════
+   ANIMATION LOOP
+   ═══════════════════════════════════════════ */
+var frame=0,lastT=performance.now(),fps=60;
+var activeCount=0,pumpkinPulseTime=0,breathPhase=0;
+
+function animate(){
+  requestAnimationFrame(animate);
+  var now=performance.now(),dt=Math.min((now-lastT)/1000,0.05);
+  lastT=now;fps=fps*0.93+(1/Math.max(dt,0.001))*0.07;frame++;
+
+  if(!autoRotate&&(now-lastInteraction)>5000)autoRotate=true;
+
+  camTheta+=(targetTheta-camTheta)*0.08;
+  camPhi+=(targetPhi-camPhi)*0.08;
+  camR+=(targetR-camR)*0.08;
+  spaceshipMode=camR<6;
+  if(spaceshipMode){targetTheta+=mouseLookX*0.002;targetPhi+=mouseLookY*0.001;
+    targetPhi=Math.max(0.15,Math.min(Math.PI-0.15,targetPhi));}
+
+  camera.position.x=camR*Math.sin(camPhi)*Math.sin(camTheta);
+  camera.position.y=camR*Math.cos(camPhi);
+  camera.position.z=camR*Math.sin(camPhi)*Math.cos(camTheta);
+  camera.lookAt(0,0,0);
+
+  if(autoRotate)targetTheta+=(Math.PI*2/105)*dt;
+
+  // Pumpkin breathing + pulse
+  breathPhase+=dt*(Math.PI*2/4);
+  var breathScale=1.0+Math.sin(breathPhase)*0.008;
+  var pumpkinExtra=0;
+  if(now-pumpkinPulseTime<1000)pumpkinExtra=0.02*(1.0-(now-pumpkinPulseTime)/1000);
+  pumpkinGroup.scale.setScalar(breathScale+pumpkinExtra);
+
+  // Pulse lights
+  for(var li=0;li<pointLights.length;li++){
+    var pl=pointLights[li];
+    pl.light.intensity=pl.baseInt+Math.sin(now*0.001+pl.phase)*pl.baseInt*0.3;
+  }
+
+  // === NEURONS ===
+  activeCount=0;
+  for(var i=0;i<agents.length;i++){
+    var a=agents[i];a.activation*=DECAY;
+    if(a.activation<0.04)a.activation=a.baseA;
+    var act=a.activation;if(act>0.12)activeCount++;
+    var nd=neuronData[i],pulse=Math.sin(now*0.003+a.phase)*0.12;
+    nd.core.material.opacity=0.3+act*0.7;nd.core.scale.setScalar(act>0.8?3:1+act*0.8+pulse*act);
+    if(act>0.8)nd.core.material.opacity=1.0;
+    nd.body.material.opacity=0.15+act*0.55;nd.body.scale.setScalar(1+act*0.4);
+    for(var l=0;l<nd.glows.length;l++){
+      nd.glows[l].material.opacity=(0.02+act*0.1)*(1-l*0.25);
+      nd.glows[l].scale.setScalar(1+act*(0.7+l*0.4)+pulse*0.15);
+    }
+    nd.sprite.material.opacity=0.08+act*0.55;nd.sprite.scale.setScalar(nd.rad*(6+act*12));
+  }
+
+  // === SUB-PARTICLES ===
+  var spp=subMesh.geometry.attributes.position.array;
+  var spc=subMesh.geometry.attributes.color.array;
+  for(var i=0;i<subParticles.length;i++){
+    var sp=subParticles[i],a=agents[sp.agentIdx];
+    var t=now*0.001*sp.orbitSpeed+sp.orbitPhase;
+    spp[i*3]=a.pos.x+sp.offset.x*Math.cos(t)-sp.offset.z*Math.sin(t);
+    spp[i*3+1]=a.pos.y+sp.offset.y+Math.sin(t*1.3)*0.1;
+    spp[i*3+2]=a.pos.z+sp.offset.x*Math.sin(t)+sp.offset.z*Math.cos(t);
+    var boost=0.3+a.activation*2.0,c=a.tierData.colorArr;
+    spc[i*3]=Math.min(1,c[0]/255*boost);spc[i*3+1]=Math.min(1,c[1]/255*boost);spc[i*3+2]=Math.min(1,c[2]/255*boost);
+  }
+  subMesh.geometry.attributes.position.needsUpdate=true;
+  subMesh.geometry.attributes.color.needsUpdate=true;
+
+  // === SYNAPSES ===
+  for(var i=0;i<synapses.length;i++){
+    var s=synapses[i],activity=Math.max(agents[s.from].activation,agents[s.to].activation);
+    var sm=synMeshes[i],sc=agents[s.from].tierData.colorArr;
+    sm.mat.opacity=0.04+activity*0.45;sm.mat2.opacity=0.015+activity*0.15;
+    sm.mat.color.setRGB(0.1+sc[0]/255*activity*0.8,0.15+sc[1]/255*activity*0.8,0.3+sc[2]/255*activity*0.7);
+    sm.mat2.color.setRGB(sc[0]/255*activity,sc[1]/255*activity,sc[2]/255*activity);
+    s.weight=Math.max(s.baseWeight*0.8,s.weight-0.0001);
+  }
+
+  // === PARTICLES ===
+  var pp=particleMesh.geometry.attributes.position.array;
+  var pc=particleMesh.geometry.attributes.color.array;
+  for(var i=0;i<totalParticles;i++){
+    var pd=pDat[i];
+    if(pd.type==="syn"){
+      var s=synapses[pd.si];if(!s)continue;
+      var activity=Math.max(agents[s.from].activation,agents[s.to].activation);
+      pd.spd=pd.baseSpd+activity*0.03;pd.t+=pd.spd;if(pd.t>1)pd.t-=1;
+      var sm=synMeshes[pd.si];
+      if(sm){var pt=sm.curve.getPoint(pd.t);pp[i*3]=pt.x;pp[i*3+1]=pt.y;pp[i*3+2]=pt.z;}
+      var sc=agents[s.from].tierData.colorArr,boost=0.3+activity*2.5;
+      pc[i*3]=Math.min(1,sc[0]/255*boost);pc[i*3+1]=Math.min(1,sc[1]/255*boost);pc[i*3+2]=Math.min(1,sc[2]/255*boost);
+    } else {
+      pd.x+=pd.vx;pd.y+=pd.vy;pd.z+=pd.vz;
+      pd.vx+=(Math.random()-0.5)*0.0002;pd.vy+=(Math.random()-0.5)*0.0002;pd.vz+=(Math.random()-0.5)*0.0002;
+      var dr=Math.sqrt(pd.x*pd.x+pd.y*pd.y+pd.z*pd.z);
+      if(dr>5.5){pd.vx-=pd.x*0.001;pd.vy-=pd.y*0.001;pd.vz-=pd.z*0.001;}
+      pp[i*3]=pd.x;pp[i*3+1]=pd.y;pp[i*3+2]=pd.z;
+      var twink=0.08+0.06*Math.sin(now*0.002+i);
+      pc[i*3]=twink*0.5;pc[i*3+1]=twink*0.7;pc[i*3+2]=twink*1.2;
+    }
+  }
+  particleMesh.geometry.attributes.position.needsUpdate=true;
+  particleMesh.geometry.attributes.color.needsUpdate=true;
+
+  if(frame%3===0)updateTierLabels();
+
+  // UI
+  if(frame%15===0){
+    document.getElementById("sN").textContent=agents.length;
+    document.getElementById("sS").textContent="~"+synapses.filter(function(s){return s.weight>=0.7;}).length;
+    document.getElementById("sA").textContent=activationCount;
+    var cutoff=now-10000;
+    activationTimes=activationTimes.filter(function(t){return t>cutoff;});
+    document.getElementById("sR").textContent=activationTimes.length>0?(activationTimes.length/10).toFixed(2):"0.00";
+  }
+
+  renderer.render(scene,camera);
+}
+animate();
+
+// Auto-fire every 4s
+setInterval(function(){
+  var id=Math.floor(Math.random()*agents.length);
+  spreadActivation(id);pumpkinPulseTime=performance.now();
+},4000);
+
+// Initial burst
+setTimeout(function(){
+  for(var i=0;i<3;i++)spreadActivation(Math.floor(Math.random()*agents.length));
+  pumpkinPulseTime=performance.now();
+},600);
+
+window.addEventListener("resize",function(){
+  W=window.innerWidth;H=window.innerHeight;
+  camera.aspect=W/H;camera.updateProjectionMatrix();renderer.setSize(W,H);
+});
+
+})();
+</script>
+</body>
+</html>
