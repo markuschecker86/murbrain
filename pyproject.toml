@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "murbrain"
+version = "0.1.0"
+description = "Neuroscience-inspired memory for AI agents. No LLM required."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "Markus Großmann", email = "markus@mursolutions.at" }]
+keywords = ["ai", "agents", "memory", "neural-network", "spreading-activation", "hebbian-learning", "llm", "mcp"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.0"]
+langchain = ["langchain-core>=0.3"]
+viz = ["flask>=3.0"]
+all = ["mcp>=1.0", "langchain-core>=0.3", "flask>=3.0"]
+
+[project.scripts]
+murbrain = "murbrain.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/markuschecker86/murbrain"
+Documentation = "https://github.com/markuschecker86/murbrain#readme"
+Repository = "https://github.com/markuschecker86/murbrain"
+Issues = "https://github.com/markuschecker86/murbrain/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["murbrain"]
