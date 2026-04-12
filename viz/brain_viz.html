@@ -176,7 +176,7 @@ allAgentNames.forEach(function(name){
 /* ═══════════════════════════════════════════
    CONFIG
    ═══════════════════════════════════════════ */
-var DECAY = 0.978;
+var DECAY = 0.965;
 var SPREAD_K = 0.6;
 var HEBB_K = 0.08;
 var SUB_PARTICLES_MIN = 5;
@@ -189,7 +189,8 @@ var NEBULA_PARTICLES = 2500;
    ═══════════════════════════════════════════ */
 var W = window.innerWidth, H = window.innerHeight;
 var scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x010208, 0.008);
+scene.background = new THREE.Color(0x010208);
+scene.fog = new THREE.FogExp2(0x010208, 0.012);
 
 var camera = new THREE.PerspectiveCamera(50, W/H, 0.1, 800);
 camera.position.set(0, 4, 18);
@@ -198,69 +199,166 @@ var renderer = new THREE.WebGLRenderer({antialias:true, alpha:false, powerPrefer
 renderer.setSize(W, H);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.8;
+renderer.toneMappingExposure = 1.1;
 renderer.outputEncoding = THREE.sRGBEncoding;
 document.body.appendChild(renderer.domElement);
 
 /* ═══════════════════════════════════════════
-   PUMPKIN GEOMETRY (Steirischer Olkurbis)
-   ═══════════════════════════════════════════ */
-function pumpkinGeo(scale){
-  scale = scale || 1.0;
-  var geo = new THREE.SphereGeometry(6.5 * scale, 64, 48);
-  var pos = geo.attributes.position;
-  var v = new THREE.Vector3();
-  for(var i = 0; i < pos.count; i++){
-    v.set(pos.getX(i), pos.getY(i), pos.getZ(i));
-    var theta = Math.atan2(v.z, v.x);
-    var r = v.length();
-    var ribs = Math.cos(theta * 5) * 0.15;
-    var flatTop = 1 - Math.exp(-Math.pow(v.y - 6, 2) / 3) * 0.3;
-    var flatBot = 1 - Math.exp(-Math.pow(v.y + 5, 2) / 4) * 0.2;
-    var s = (1 + ribs) * flatTop * flatBot;
-    v.normalize().multiplyScalar(r * s);
-    pos.setXYZ(i, v.x, v.y, v.z);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/* ═══════════════════════════════════════════
-   PUMPKIN SHELL
+   STEIRISCHER ÖLKÜRBIS — from v37
+   10 Rippen-Linien + 5 Breitenkreise + Stiel
+   Vertex-coloriertes Solid-Mesh (KEIN wireframe)
    ═══════════════════════════════════════════ */
 var pumpkinGroup = new THREE.Group();
 scene.add(pumpkinGroup);
 
-var shellGeo1 = pumpkinGeo(1.0);
-var shellMat1 = new THREE.MeshBasicMaterial({
-  color:0x33cc55, wireframe:true, transparent:true, opacity:0.09,
-  blending:THREE.AdditiveBlending, depthWrite:false
-});
-pumpkinGroup.add(new THREE.Mesh(shellGeo1, shellMat1));
+var RIB_COUNT = 10;
+var P_RX = 7.0, P_RY = 5.8, P_RZ = 7.0;
+var P_STEPS = 64;
+var PUMPKIN_GREEN = 0x44aa33;
+var PUMPKIN_ORANGE = 0xff8822;
 
-var shellGeo2 = pumpkinGeo(1.035);
-var shellMat2 = new THREE.MeshBasicMaterial({
-  color:0x33cc55, wireframe:true, transparent:true, opacity:0.035,
-  blending:THREE.AdditiveBlending, depthWrite:false
-});
-pumpkinGroup.add(new THREE.Mesh(shellGeo2, shellMat2));
+// ── 10 Rippen-Linien (Längengrade) ────────────────────────────
+for(var r = 0; r < RIB_COUNT; r++){
+  var azimuth = (r / RIB_COUNT) * Math.PI * 2;
+  var isGreen = (r % 2 === 0);
+  var ribCol = isGreen ? PUMPKIN_GREEN : PUMPKIN_ORANGE;
+  var ribOp = isGreen ? 0.06 : 0.10;
 
-// Stem
-var stemGeo = new THREE.CylinderGeometry(0.2, 0.35, 1.8, 8);
-var stem = new THREE.Mesh(stemGeo, new THREE.MeshBasicMaterial({color:0x8B4513, transparent:true, opacity:0.6}));
-stem.position.set(0, 6.6, 0);
-stem.rotation.z = 0.12;
-pumpkinGroup.add(stem);
+  var ribPts = [];
+  for(var s = 0; s <= P_STEPS; s++){
+    var polar = (s / P_STEPS) * Math.PI;
+    var sinP = Math.sin(polar);
+    var cosP = Math.cos(polar);
+
+    // Rib indentation at equator
+    var ribPull = 1.0 - 0.07 * Math.pow(sinP, 0.8);
+    // Stem dimple at top
+    var topDimple = polar < 0.35 ? 0.65 + 0.35 * (polar / 0.35) : 1.0;
+    // Small dimple at bottom
+    var botDimple = polar > Math.PI - 0.3 ? 0.75 + 0.25 * ((Math.PI - polar) / 0.3) : 1.0;
+
+    var ribScale = ribPull * topDimple * botDimple;
+    ribPts.push(new THREE.Vector3(
+      P_RX * sinP * Math.sin(azimuth) * ribScale,
+      P_RY * cosP,
+      P_RZ * sinP * Math.cos(azimuth) * ribScale
+    ));
+  }
+
+  var ribGeo = new THREE.BufferGeometry().setFromPoints(ribPts);
+  var ribMat = new THREE.LineBasicMaterial({
+    color:ribCol, transparent:true, opacity:ribOp,
+    blending:THREE.AdditiveBlending, depthWrite:false
+  });
+  pumpkinGroup.add(new THREE.Line(ribGeo, ribMat));
+}
+
+// ── 5 Breitenkreise (Latitude rings) ─────────────────────────
+var RING_POLARS = [0.22, 0.45, Math.PI/2, Math.PI - 0.45, Math.PI - 0.22];
+var RING_OPS = [0.04, 0.06, 0.08, 0.06, 0.04];
+var LAT_STEPS = 96;
+
+for(var ri = 0; ri < RING_POLARS.length; ri++){
+  var ringPolar = RING_POLARS[ri];
+  var rSinP = Math.sin(ringPolar), rCosP = Math.cos(ringPolar);
+  var rTopD = ringPolar < 0.35 ? 0.65 + 0.35 * (ringPolar / 0.35) : 1.0;
+  var rBotD = ringPolar > Math.PI - 0.3 ? 0.75 + 0.25 * ((Math.PI - ringPolar) / 0.3) : 1.0;
+  var latPts = [];
+  for(var ls = 0; ls <= LAT_STEPS; ls++){
+    var latAz = (ls / LAT_STEPS) * Math.PI * 2;
+    var ribWave = 1.0 - 0.065 * Math.pow(rSinP, 0.8) * (0.5 + 0.5 * Math.cos(RIB_COUNT * latAz));
+    var latScale = ribWave * rTopD * rBotD;
+    latPts.push(new THREE.Vector3(
+      P_RX * rSinP * Math.sin(latAz) * latScale,
+      P_RY * rCosP,
+      P_RZ * rSinP * Math.cos(latAz) * latScale
+    ));
+  }
+  var latGeo = new THREE.BufferGeometry().setFromPoints(latPts);
+  var latMat = new THREE.LineBasicMaterial({
+    color:0xffaa44, transparent:true, opacity:RING_OPS[ri],
+    blending:THREE.AdditiveBlending, depthWrite:false
+  });
+  pumpkinGroup.add(new THREE.Line(latGeo, latMat));
+}
+
+// ── Stiel — 8 kurze Linien nach oben ───────────────────────────
+var STEM_LINES = 8;
+for(var sl = 0; sl < STEM_LINES; sl++){
+  var stemAz = (sl / STEM_LINES) * Math.PI * 2;
+  var stemPts = [
+    new THREE.Vector3(0, P_RY * 0.92, 0),
+    new THREE.Vector3(Math.sin(stemAz)*0.3, P_RY + 0.9, Math.cos(stemAz)*0.3),
+    new THREE.Vector3(Math.sin(stemAz)*0.15, P_RY + 1.6, Math.cos(stemAz)*0.15)
+  ];
+  var stemGeo = new THREE.BufferGeometry().setFromPoints(stemPts);
+  pumpkinGroup.add(new THREE.Line(stemGeo, new THREE.LineBasicMaterial({
+    color:0x8B5E3C, transparent:true, opacity:0.55,
+    blending:THREE.AdditiveBlending, depthWrite:false
+  })));
+}
+
+// ── Transluzentes Solid-Mesh mit Kürbis-Farben (KEIN wireframe!) ──
+var skinGeo = new THREE.SphereGeometry(1, 120, 80);
+var skinPos = skinGeo.attributes.position;
+var skinColors = new Float32Array(skinPos.count * 3);
+var skv = new THREE.Vector3();
+var cOrange = new THREE.Color(0xff6600);
+var cGreen = new THREE.Color(0x336622);
+
+for(var si = 0; si < skinPos.count; si++){
+  skv.set(skinPos.getX(si), skinPos.getY(si), skinPos.getZ(si));
+  var skPolar = Math.acos(Math.min(1, Math.max(-1, skv.y)));
+  var skAzimuth = Math.atan2(skv.x, skv.z);
+  var skSinP = Math.sin(skPolar);
+
+  // Rib deformation
+  var skRibWave = 1.0 - 0.065 * Math.pow(skSinP, 0.8) * (0.5 + 0.5 * Math.cos(10 * skAzimuth));
+  var skTopD = skPolar < 0.35 ? 0.65 + 0.35 * (skPolar / 0.35) : 1.0;
+  var skBotD = skPolar > Math.PI - 0.3 ? 0.75 + 0.25 * ((Math.PI - skPolar) / 0.3) : 1.0;
+  var skSc = skRibWave * skTopD * skBotD;
+  skinPos.setXYZ(si, skv.x * P_RX * skSc, skv.y * P_RY, skv.z * P_RZ * skSc);
+
+  // Color: orange/green stripes based on azimuth (10 segments)
+  var ribT = 0.5 + 0.5 * Math.cos(10 * skAzimuth);
+  var skFade = Math.pow(skSinP, 0.5);
+  var skMix = (1.0 - ribT) * 0.75 + 0.25;
+  var skColR = cOrange.r + (cGreen.r - cOrange.r) * skMix;
+  var skColG = cOrange.g + (cGreen.g - cOrange.g) * skMix;
+  var skColB = cOrange.b + (cGreen.b - cOrange.b) * skMix;
+  var skBright = 0.5 + 0.5 * ribT * skFade;
+  skinColors[si*3] = skColR * skBright;
+  skinColors[si*3+1] = skColG * skBright;
+  skinColors[si*3+2] = skColB * skBright;
+}
+skinGeo.setAttribute("color", new THREE.BufferAttribute(skinColors, 3));
+skinGeo.computeVertexNormals();
+
+pumpkinGroup.add(new THREE.Mesh(skinGeo, new THREE.MeshBasicMaterial({
+  vertexColors:true, transparent:true, opacity:0.015,
+  blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide
+})));
+
+// Second glow layer — barely there
+var skinGeo2 = skinGeo.clone();
+var skinPos2 = skinGeo2.attributes.position;
+for(var s2i = 0; s2i < skinPos2.count; s2i++){
+  skinPos2.setXYZ(s2i, skinPos2.getX(s2i)*1.018, skinPos2.getY(s2i)*1.018, skinPos2.getZ(s2i)*1.018);
+}
+pumpkinGroup.add(new THREE.Mesh(skinGeo2, new THREE.MeshBasicMaterial({
+  vertexColors:true, transparent:true, opacity:0.008,
+  blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide
+})));
 
 /* ═══════════════════════════════════════════
    LIGHTS
    ═══════════════════════════════════════════ */
 scene.add(new THREE.AmbientLight(0x0a1030, 0.2));
 var lightDefs = [
-  {color:0x00D9FF, int:0.5, pos:[8,10,6], phase:0},
-  {color:0xE040FB, int:0.35, pos:[-10,-4,8], phase:1.5},
-  {color:0xFFB300, int:0.3, pos:[6,-6,-10], phase:3.0},
-  {color:0x00E676, int:0.25, pos:[-7,8,-6], phase:4.5}
+  {color:0x00D9FF, int:0.25, pos:[8,10,6], phase:0},
+  {color:0xE040FB, int:0.15, pos:[-10,-4,8], phase:1.5},
+  {color:0xFFB300, int:0.12, pos:[6,-6,-10], phase:3.0},
+  {color:0x00E676, int:0.1, pos:[-7,8,-6], phase:4.5}
 ];
 var pointLights = [];
 lightDefs.forEach(function(l){
@@ -333,13 +431,13 @@ TIERS.forEach(function(tier,ti){
     if(ti===0){
       var angle=(ai/tier.agents.length)*Math.PI*2;
       var rad=tier.radius[0]+Math.random()*(tier.radius[1]-tier.radius[0]);
-      pos=new THREE.Vector3(Math.cos(angle)*rad,(Math.random()-0.5)*1.5,Math.sin(angle)*rad);
+      pos=new THREE.Vector3(Math.cos(angle)*rad,(Math.random()-0.5)*2.0,Math.sin(angle)*rad);
     } else {
       var sectorIdx=ti-1;
       var sectorCenter=sectorIdx*sectorSize+sectorSize*0.5;
       var agentAngle=sectorCenter+(ai/tier.agents.length-0.5)*sectorSize*0.75;
       var rad=tier.radius[0]+Math.random()*(tier.radius[1]-tier.radius[0]);
-      pos=new THREE.Vector3(Math.cos(agentAngle)*rad,(Math.random()-0.5)*3.0,Math.sin(agentAngle)*rad);
+      pos=new THREE.Vector3(Math.cos(agentAngle)*rad,(Math.random()-0.5)*3.5,Math.sin(agentAngle)*rad);
     }
     var agent={name:name,tier:tier.name,tierIdx:ti,tierData:tier,pos:pos,
       activation:0.05+Math.random()*0.08,baseA:0.05,phase:Math.random()*Math.PI*2,
@@ -374,26 +472,26 @@ agents.forEach(function(agent,i){
   var pos=agent.pos;
 
   var coreGeo=new THREE.SphereGeometry(rad*0.5,10,10);
-  var coreMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.95});
+  var coreMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.5});
   var core=new THREE.Mesh(coreGeo,coreMat);core.position.copy(pos);scene.add(core);
 
   var bodyGeo=new THREE.SphereGeometry(rad,14,14);
-  var bodyMat=new THREE.MeshBasicMaterial({color:tc,transparent:true,opacity:0.4,depthWrite:false});
+  var bodyMat=new THREE.MeshBasicMaterial({color:tc,transparent:true,opacity:0.2,depthWrite:false});
   var body=new THREE.Mesh(bodyGeo,bodyMat);body.position.copy(pos);body.userData={nid:i};
   scene.add(body);rayTargets.push(body);
 
   var glows=[];
   for(var l=0;l<3;l++){
     var gr=rad*(3+l*2.5);
-    var gMat=new THREE.MeshBasicMaterial({color:tc,transparent:true,opacity:0.03-l*0.008,
+    var gMat=new THREE.MeshBasicMaterial({color:tc,transparent:true,opacity:0.015-l*0.004,
       side:THREE.BackSide,depthWrite:false,blending:THREE.AdditiveBlending});
     var gMesh=new THREE.Mesh(new THREE.SphereGeometry(gr,8,8),gMat);
     gMesh.position.copy(pos);scene.add(gMesh);glows.push(gMesh);
   }
 
-  var spMat=new THREE.SpriteMaterial({map:tierGlowTextures[agent.tier],transparent:true,opacity:0.25,
+  var spMat=new THREE.SpriteMaterial({map:tierGlowTextures[agent.tier],transparent:true,opacity:0.12,
     blending:THREE.AdditiveBlending,depthWrite:false});
-  var sprite=new THREE.Sprite(spMat);sprite.position.copy(pos);sprite.scale.set(rad*8,rad*8,1);
+  var sprite=new THREE.Sprite(spMat);sprite.position.copy(pos);sprite.scale.set(rad*16,rad*16,1);
   scene.add(sprite);
 
   neuronData.push({core:core,body:body,glows:glows,sprite:sprite,rad:rad});
@@ -422,7 +520,7 @@ subParticles.forEach(function(sp,i){
 });
 subGeo.setAttribute("position",new THREE.BufferAttribute(subPos,3));
 subGeo.setAttribute("color",new THREE.BufferAttribute(subCol,3));
-var subMesh=new THREE.Points(subGeo,new THREE.PointsMaterial({size:0.06,vertexColors:true,transparent:true,opacity:0.6,
+var subMesh=new THREE.Points(subGeo,new THREE.PointsMaterial({size:0.06,vertexColors:true,transparent:true,opacity:0.3,
   blending:THREE.AdditiveBlending,depthWrite:false,map:particleTex,sizeAttenuation:true}));
 scene.add(subMesh);
 
@@ -445,11 +543,13 @@ synapses.forEach(function(s){
     new THREE.Vector3(ap.x,ap.y,ap.z),new THREE.Vector3(mx,my,mz),new THREE.Vector3(bp.x,bp.y,bp.z));
   var pts=curve.getPoints(32);
   var geo=new THREE.BufferGeometry().setFromPoints(pts);
-  var mat=new THREE.LineBasicMaterial({color:0x1a3a6a,transparent:true,opacity:0.06,blending:THREE.AdditiveBlending,depthWrite:false});
+  // Thin core line — visible at rest
+  var mat=new THREE.LineBasicMaterial({color:0x1a3a6a,transparent:true,opacity:0.08,blending:THREE.AdditiveBlending,depthWrite:false});
   var line=new THREE.Line(geo,mat);scene.add(line);
-  var mat2=new THREE.LineBasicMaterial({color:agents[s.from].tierData.color,transparent:true,opacity:0.02,blending:THREE.AdditiveBlending,depthWrite:false});
+  // Broad glow line — lights up on activation
+  var mat2=new THREE.LineBasicMaterial({color:agents[s.from].tierData.color,transparent:true,opacity:0.03,blending:THREE.AdditiveBlending,depthWrite:false});
   var line2=new THREE.Line(geo.clone(),mat2);scene.add(line2);
-  synMeshes.push({line:line,line2:line2,mat:mat,mat2:mat2,curve:curve});
+  synMeshes.push({line:line,line2:line2,mat:mat,mat2:mat2,curve:curve,fromCol:agents[s.from].tierData.colorArr,toCol:agents[s.to].tierData.colorArr});
 });
 
 /* ═══════════════════════════════════════════
@@ -469,15 +569,18 @@ for(var i=0;i<SYNAPSE_PARTICLES;i++){
 }
 for(var i=0;i<NEBULA_PARTICLES;i++){
   var idx=SYNAPSE_PARTICLES+i;
-  var theta=Math.random()*Math.PI*2, phi=Math.acos(2*Math.random()-1), r=Math.random()*5.5;
-  var px=r*Math.sin(phi)*Math.cos(theta), py=r*Math.sin(phi)*Math.sin(theta)*0.85, pz=r*Math.cos(phi);
+  // Inside Ölkürbis volume (RX=7, RY=5.8, RZ=7)
+  var npTheta=Math.random()*Math.PI*2, npPhi=Math.acos(2*Math.random()-1), npR=Math.random()*0.85;
+  var px=Math.sin(npPhi)*Math.cos(npTheta)*P_RX*npR;
+  var py=Math.cos(npPhi)*P_RY*npR;
+  var pz=Math.sin(npPhi)*Math.sin(npTheta)*P_RZ*npR;
   pDat.push({type:"nebula",x:px,y:py,z:pz,vx:(Math.random()-0.5)*0.005,vy:(Math.random()-0.5)*0.005,vz:(Math.random()-0.5)*0.005});
   pPos[idx*3]=px;pPos[idx*3+1]=py;pPos[idx*3+2]=pz;
   pCol[idx*3]=0.08;pCol[idx*3+1]=0.12;pCol[idx*3+2]=0.25;
 }
 pGeo.setAttribute("position",new THREE.BufferAttribute(pPos,3));
 pGeo.setAttribute("color",new THREE.BufferAttribute(pCol,3));
-var particleMesh=new THREE.Points(pGeo,new THREE.PointsMaterial({size:0.08,vertexColors:true,transparent:true,opacity:0.7,
+var particleMesh=new THREE.Points(pGeo,new THREE.PointsMaterial({size:0.1,vertexColors:true,transparent:true,opacity:0.55,
   blending:THREE.AdditiveBlending,depthWrite:false,map:particleTex,sizeAttenuation:true}));
 scene.add(particleMesh);
 
@@ -646,21 +749,31 @@ function animate(){
     pl.light.intensity=pl.baseInt+Math.sin(now*0.001+pl.phase)*pl.baseInt*0.3;
   }
 
-  // === NEURONS ===
+  // === NEURONS — dim baseline, EXPLOSION on activation, fast decay ===
   activeCount=0;
   for(var i=0;i<agents.length;i++){
     var a=agents[i];a.activation*=DECAY;
     if(a.activation<0.04)a.activation=a.baseA;
     var act=a.activation;if(act>0.12)activeCount++;
-    var nd=neuronData[i],pulse=Math.sin(now*0.003+a.phase)*0.12;
-    nd.core.material.opacity=0.3+act*0.7;nd.core.scale.setScalar(act>0.8?3:1+act*0.8+pulse*act);
-    if(act>0.8)nd.core.material.opacity=1.0;
-    nd.body.material.opacity=0.15+act*0.55;nd.body.scale.setScalar(1+act*0.4);
+    var nd=neuronData[i],pulse=Math.sin(now*0.003+a.phase)*0.06;
+
+    // Explosion factor: 3x scale for 0.3s when act > 0.85
+    var explode = act > 0.85 ? 1.0 + 2.0 * Math.max(0, (act - 0.85) / 0.15) : 1.0;
+
+    // Core: dim at rest, bright on fire
+    nd.core.material.opacity=0.15+act*0.85;
+    nd.core.scale.setScalar((1+act*0.6+pulse*act) * explode);
+    // Body
+    nd.body.material.opacity=0.08+act*0.4;
+    nd.body.scale.setScalar((1+act*0.3) * explode);
+    // Glow shells: visible, +50% opacity vs before
     for(var l=0;l<nd.glows.length;l++){
-      nd.glows[l].material.opacity=(0.02+act*0.1)*(1-l*0.25);
-      nd.glows[l].scale.setScalar(1+act*(0.7+l*0.4)+pulse*0.15);
+      nd.glows[l].material.opacity=(0.008+act*0.08)*(1-l*0.25);
+      nd.glows[l].scale.setScalar((1+act*(0.5+l*0.35)+pulse*0.1) * explode);
     }
-    nd.sprite.material.opacity=0.08+act*0.55;nd.sprite.scale.setScalar(nd.rad*(6+act*12));
+    // Sprite: 2x bigger halo
+    nd.sprite.material.opacity=0.04+act*0.35;
+    nd.sprite.scale.setScalar(nd.rad*(8+act*16) * explode);
   }
 
   // === SUB-PARTICLES ===
@@ -678,13 +791,19 @@ function animate(){
   subMesh.geometry.attributes.position.needsUpdate=true;
   subMesh.geometry.attributes.color.needsUpdate=true;
 
-  // === SYNAPSES ===
+  // === SYNAPSES — glow on activation ===
   for(var i=0;i<synapses.length;i++){
     var s=synapses[i],activity=Math.max(agents[s.from].activation,agents[s.to].activation);
-    var sm=synMeshes[i],sc=agents[s.from].tierData.colorArr;
-    sm.mat.opacity=0.04+activity*0.45;sm.mat2.opacity=0.015+activity*0.15;
-    sm.mat.color.setRGB(0.1+sc[0]/255*activity*0.8,0.15+sc[1]/255*activity*0.8,0.3+sc[2]/255*activity*0.7);
-    sm.mat2.color.setRGB(sc[0]/255*activity,sc[1]/255*activity,sc[2]/255*activity);
+    var sm=synMeshes[i];
+    // Core: 0.08 at rest → 0.6 at full activation
+    sm.mat.opacity=0.08+activity*0.52;
+    // Glow: 0.03 at rest → 0.35 at full activation
+    sm.mat2.opacity=0.03+activity*0.32;
+    // Color: lerp between source/target tier color based on activity
+    var fc=sm.fromCol, tc2=sm.toCol;
+    var mr=(fc[0]+tc2[0])/510, mg=(fc[1]+tc2[1])/510, mb=(fc[2]+tc2[2])/510;
+    sm.mat.color.setRGB(0.1*(1-activity)+mr*activity, 0.15*(1-activity)+mg*activity, 0.3*(1-activity)+mb*activity);
+    sm.mat2.color.setRGB(mr*0.3+mr*activity*0.7, mg*0.3+mg*activity*0.7, mb*0.3+mb*activity*0.7);
     s.weight=Math.max(s.baseWeight*0.8,s.weight-0.0001);
   }
 
@@ -696,16 +815,25 @@ function animate(){
     if(pd.type==="syn"){
       var s=synapses[pd.si];if(!s)continue;
       var activity=Math.max(agents[s.from].activation,agents[s.to].activation);
-      pd.spd=pd.baseSpd+activity*0.03;pd.t+=pd.spd;if(pd.t>1)pd.t-=1;
+      // Speed up dramatically on activation — visible energy pulse
+      pd.spd=pd.baseSpd+activity*0.06;pd.t+=pd.spd;if(pd.t>1)pd.t-=1;
       var sm=synMeshes[pd.si];
       if(sm){var pt=sm.curve.getPoint(pd.t);pp[i*3]=pt.x;pp[i*3+1]=pt.y;pp[i*3+2]=pt.z;}
-      var sc=agents[s.from].tierData.colorArr,boost=0.3+activity*2.5;
-      pc[i*3]=Math.min(1,sc[0]/255*boost);pc[i*3+1]=Math.min(1,sc[1]/255*boost);pc[i*3+2]=Math.min(1,sc[2]/255*boost);
+      // Bright on activation: lerp from dim to full tier color
+      var fc=sm.fromCol,tc3=sm.toCol;
+      var lerpT=pd.t; // position along curve determines color blend
+      var cr=(fc[0]*(1-lerpT)+tc3[0]*lerpT)/255;
+      var cg=(fc[1]*(1-lerpT)+tc3[1]*lerpT)/255;
+      var cb=(fc[2]*(1-lerpT)+tc3[2]*lerpT)/255;
+      var boost=0.15+activity*3.0; // very bright on activation
+      pc[i*3]=Math.min(1,cr*boost);pc[i*3+1]=Math.min(1,cg*boost);pc[i*3+2]=Math.min(1,cb*boost);
     } else {
       pd.x+=pd.vx;pd.y+=pd.vy;pd.z+=pd.vz;
       pd.vx+=(Math.random()-0.5)*0.0002;pd.vy+=(Math.random()-0.5)*0.0002;pd.vz+=(Math.random()-0.5)*0.0002;
       var dr=Math.sqrt(pd.x*pd.x+pd.y*pd.y+pd.z*pd.z);
-      if(dr>5.5){pd.vx-=pd.x*0.001;pd.vy-=pd.y*0.001;pd.vz-=pd.z*0.001;}
+      // Contain within Ölkürbis volume
+      var drXZ=Math.sqrt(pd.x*pd.x+pd.z*pd.z), drY=Math.abs(pd.y);
+      if(drXZ>P_RX*0.85||drY>P_RY*0.85){pd.vx-=pd.x*0.001;pd.vy-=pd.y*0.002;pd.vz-=pd.z*0.001;}
       pp[i*3]=pd.x;pp[i*3+1]=pd.y;pp[i*3+2]=pd.z;
       var twink=0.08+0.06*Math.sin(now*0.002+i);
       pc[i*3]=twink*0.5;pc[i*3+1]=twink*0.7;pc[i*3+2]=twink*1.2;
