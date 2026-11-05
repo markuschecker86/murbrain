@@ -1,46 +1,29 @@
-"""
-MurBrain Quickstart — Learn in 60 seconds.
-"""
-from murbrain import Brain
+"""MurBrain quickstart: associate, query, strengthen. No extra packages, no API key."""
+from murbrain import MurBrain
 
-# Create a brain (in-memory for demo, use a file path for persistence)
-brain = Brain(":memory:")
+brain = MurBrain(":memory:")  # pass a file path to keep the data
+graph, network = brain.graph, brain.network
 
-# === LEARN: Create associations ===
-brain.learn("python", "fastapi", weight=0.9)
-brain.learn("python", "django", weight=0.7)
-brain.learn("fastapi", "async", weight=0.8)
-brain.learn("fastapi", "pydantic", weight=0.9)
-brain.learn("django", "orm", weight=0.8)
-brain.learn("async", "performance", weight=0.7)
-brain.learn("pydantic", "validation", weight=0.8)
+# Associate: create concepts and connect them with a chosen weight
+offer = graph.get_or_create_neuron("Offer")
+order = graph.get_or_create_neuron("Order")
+delivery = graph.get_or_create_neuron("Delivery")
+network.hebbian_strengthen(offer, order, amount=0.8)
+network.hebbian_strengthen(order, delivery, amount=0.7)
 
-print("=== Brain Stats ===")
-print(brain.stats())
+# Query: activation spreads from "Offer" over two steps to "Delivery"
+for neuron, activation in brain.think("Offer")["activated"]:
+    print(f"{neuron.name}: {activation:.3f}")
 
-# === THINK: Spreading Activation ===
-print("\n=== Think: 'fastapi' ===")
-result = brain.think("fastapi")
-for concept, activation in result.items():
-    bar = "█" * int(activation * 30)
-    print(f"  {concept:20s} {activation:.3f} {bar}")
+# Strengthen: each use adds a small step to the connection
+print(f"weight before: {brain.get_associations(delivery)[0][1]:.4f}")
+network.hebbian_strengthen(order, delivery)
+print(f"weight after:  {brain.get_associations(delivery)[0][1]:.4f}")
+brain.close()
 
-# === OBSERVE: Hebbian Learning ===
-print("\n=== Observe: 'fastapi' + 'pydantic' used together 5 times ===")
-for i in range(5):
-    w = brain.observe("fastapi", "pydantic")
-    print(f"  Observation {i+1}: synapse weight = {w:.3f}")
-
-# === THINK AGAIN: Notice stronger connections ===
-print("\n=== Think: 'fastapi' (after learning) ===")
-result = brain.think("fastapi")
-for concept, activation in result.items():
-    bar = "█" * int(activation * 30)
-    print(f"  {concept:20s} {activation:.3f} {bar}")
-
-# === CONFIDENCE ===
-print(f"\nConfidence in 'fastapi': {brain.get_confidence('fastapi'):.3f}")
-print(f"Confidence in 'cobol':   {brain.get_confidence('cobol'):.3f}")
-
-# === EXPORT ===
-print(f"\nBrain: {brain}")
+# Output:
+# Offer: 1.000
+# Order: 0.921
+# Delivery: 0.405
+# weight before: 0.7000
+# weight after:  0.7075
