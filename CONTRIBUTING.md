@@ -1,58 +1,39 @@
 # Contributing to MurBrain
 
-Thanks for your interest in contributing to MurBrain!
-
-## Quick Start
+## Setup
 
 ```bash
 git clone https://github.com/markuschecker86/murbrain
 cd murbrain
-pip install -e ".[all]"
+pip install -e . pytest
 pytest -v
 ```
 
-## What We Need Most
+## Where to start
 
-1. **DNA Packs** — Domain knowledge packs for new fields (healthcare, education, marketing, etc.)
-2. **Adapters** — Integrations with more agent frameworks (AutoGen, Semantic Kernel, Haystack, etc.)
-3. **Benchmarks** — Performance comparisons with Mem0, Zep, and other memory systems
-4. **Examples** — Real-world usage examples with popular tools
-5. **Documentation** — Tutorials, guides, architecture docs
+The list of [known limitations](README.md#known-limitations) in the README is the best place to start.
 
-## Creating a DNA Pack
+## Creating a DNA pack
 
-DNA Packs are the easiest way to contribute:
+A DNA pack is a Python module that defines `VERSION`, `NEURONS` and `SYNAPSES`, and optionally `FACTS`. See `murbrain/dna/tools/finance.py` for an example, and register a new pack in `_PACKS` in `murbrain/dna/loader.py`.
 
-```python
-from murbrain.dna import DnaPack
+## Rules
 
-pack = DnaPack("healthcare", description="Medical terminology relationships")
-pack.add_concept("diagnosis", tags=["clinical"])
-pack.add_concept("treatment", tags=["clinical"])
-pack.add_relationship("diagnosis", "treatment", weight=0.9)
-pack.add_fact("hippocratic", "First, do no harm", domain="ethics")
-pack.save("murbrain/dna/healthcare.json")
-```
+- Python 3.10 or newer.
+- No third-party packages in the core.
+- New features need tests.
+- Every Python block in the README needs an `Output:` block with its real output. `tests/test_readme.py` checks this.
+- Every file in `examples/` has to run without errors. CI runs them all.
+- Numbers in the README have to be measured, with machine and date.
+- `ruff check murbrain/` currently reports a backlog of findings, so CI shows them without blocking. New code should not add to them.
 
-Submit your pack as a PR with at least 50 concepts and 30 relationships.
+## Pull requests
 
-## Code Style
-
-- Python 3.10+
-- Formatted with `ruff format`
-- Linted with `ruff check`
-- All new features need tests
-- Zero external dependencies in the core `brain.py`
-
-## Pull Request Process
-
-1. Fork the repo
-2. Create a feature branch (`git checkout -b feature/my-feature`)
-3. Write tests first
-4. Make your changes
-5. Run `pytest -v` and `ruff check .`
-6. Submit PR with a clear description
+1. Fork the repository and create a feature branch.
+2. Make your change with tests.
+3. Run `pytest -v`.
+4. Open a pull request with a clear description.
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+By contributing, you agree that your contributions are licensed under the MIT License.
