@@ -15,9 +15,16 @@ def get_default_db() -> str:
     return os.environ.get("MURBRAIN_DB", os.path.expanduser("~/.murbrain/brain.db"))
 
 
+def _ensure_db_dir(db: str) -> None:
+    """Create the parent directory; a bare file name has none."""
+    parent = os.path.dirname(db)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
+
 def cmd_init(args: argparse.Namespace) -> None:
     db = args.db or get_default_db()
-    os.makedirs(os.path.dirname(db), exist_ok=True)
+    _ensure_db_dir(db)
     brain = MurBrain(db)
     s = brain.stats()
     print(f"Brain initialisiert: {db}")
@@ -358,7 +365,7 @@ def cmd_export(args: argparse.Namespace) -> None:
 def cmd_swarm_init(args: argparse.Namespace) -> None:
     from .swarm import SwarmBrain
     db = args.db or get_default_db()
-    os.makedirs(os.path.dirname(db), exist_ok=True)
+    _ensure_db_dir(db)
     brain = SwarmBrain(db, args.role)
     result = brain.load_coding_dna()
     print(f"SwarmBrain initialisiert: Rolle={args.role}, DB={db}")
@@ -457,10 +464,12 @@ def cmd_agent_confidence(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    # SUPPRESS: a subcommand without --db must not overwrite a --db given before it.
     parent = argparse.ArgumentParser(add_help=False)
-    parent.add_argument("--db", help="Pfad zur Brain-DB", default=None)
+    parent.add_argument("--db", help="Pfad zur Brain-DB", default=argparse.SUPPRESS)
 
-    parser = argparse.ArgumentParser(prog="murbrain", description="MurBrain — Assoziatives Neuronales Netz", parents=[parent])
+    parser = argparse.ArgumentParser(prog="murbrain", description="MurBrain — Assoziatives Neuronales Netz")
+    parser.add_argument("--db", help="Pfad zur Brain-DB", default=None)
     sub = parser.add_subparsers(dest="command")
 
     # init
