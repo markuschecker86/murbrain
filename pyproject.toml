@@ -25,10 +25,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-mcp = ["mcp>=1.0"]
-langchain = ["langchain-core>=0.3"]
-viz = ["flask>=3.0"]
-all = ["mcp>=1.0", "langchain-core>=0.3", "flask>=3.0"]
+mcp = ["fastmcp>=4.1,<5"]
 
 [project.scripts]
 murbrain = "murbrain.cli:main"

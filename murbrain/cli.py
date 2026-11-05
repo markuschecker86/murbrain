@@ -463,6 +463,19 @@ def cmd_agent_confidence(args: argparse.Namespace) -> None:
     brain.close()
 
 
+def cmd_mcp_serve(args: argparse.Namespace) -> None:
+    try:
+        from .mcp_server import main as mcp_main
+    except ImportError:
+        sys.exit("mcp-serve braucht das Extra 'mcp': pip install -e \".[mcp]\"")
+    mcp_main([
+        "--mode", args.mode,
+        "--db", args.db or get_default_db(),
+        "--host", args.host,
+        "--port", str(args.port),
+    ])
+
+
 def main(argv: list[str] | None = None) -> None:
     # SUPPRESS: a subcommand without --db must not overwrite a --db given before it.
     parent = argparse.ArgumentParser(add_help=False)
@@ -551,6 +564,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--tool", required=True, help="Tool-Name (z.B. svs_rechner)")
     p.add_argument("--agent", default="finance_agent", help="Ziel-Agent (default: finance_agent)")
     p.set_defaults(func=cmd_migrate)
+
+    # mcp-serve
+    p = sub.add_parser("mcp-serve", help="MCP-Server starten (braucht das Extra 'mcp')", parents=[parent])
+    p.add_argument("--mode", choices=["stdio", "http"], default="stdio", help="Transport (default: stdio)")
+    p.add_argument("--host", default="127.0.0.1", help="HTTP-Host (default: 127.0.0.1, ohne Zugangsschutz)")
+    p.add_argument("--port", type=int, default=8100, help="HTTP-Port (default: 8100)")
+    p.set_defaults(func=cmd_mcp_serve)
 
     # ── SwarmBrain Commands ──
     swarm_parser = sub.add_parser("swarm", help="SwarmBrain Worker-Commands", parents=[parent])
