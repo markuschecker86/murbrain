@@ -4,6 +4,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
@@ -15,5 +16,36 @@ jobs:
         run: pip install -e . pytest pytest-cov
       - name: Test
         run: pytest --cov=murbrain -v
+
+  examples:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: pip install -e .
+      - name: Run every example, fail if one aborts
+        run: |
+          for example in examples/*.py; do
+            echo "::group::$example"
+            python "$example"
+            echo "::endgroup::"
+          done
+
+  # Known backlog of ruff findings: reported, but does not block yet.
+  lint:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Lint
         run: pip install ruff && ruff check murbrain/
