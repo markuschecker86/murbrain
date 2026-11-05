@@ -115,7 +115,7 @@ class TestAgentBrainCrossAgent(unittest.TestCase):
         )
 
         # In eigener group
-        own = self.brain.graph.get_neuron_by_name("mueller_gmbh", self.brain.group_id)
+        own = self.brain.graph.get_neuron_by_name("mueller_gmbh", self.customer.group_id)
         self.assertIsNotNone(own)
 
         # In shared:business
